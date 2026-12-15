@@ -130,7 +130,7 @@ The reported metrics include accuracy, balanced accuracy, precision, recall, F1-
 
 Out-of-fold probabilities are used for the classification report and fairness analysis. The dummy classifier is also evaluated on the same folds to provide a baseline floor.
 
-Each run is added to `results/runs.csv`. The table records the model, settings, mean and standard deviation of the selection metric, the untuned score, the dummy baseline and the score from each fold. The full report is saved under `results/`.
+Each run is added to the configured scoreboard: `results/runs.csv` for COMPAS and `results_adult/runs.csv` for Adult. The table records the model, settings, mean and standard deviation of the selection metric, the untuned score, the dummy baseline and the score from each fold. The full report is saved in the corresponding configured results folder.
 
 **Comparing two runs:** use the same dataset, cleaning rules and cross-validation splits. If the dataset, cleaning or CV random state changes, start a new scoreboard rather than comparing the old and new results.
 
@@ -140,10 +140,10 @@ For two runs evaluated on the same five folds, the corrected paired t-test can b
 import pandas as pd
 from src.evaluate import corrected_paired_test
 
-runs = pd.read_csv("results/runs.csv")
+runs = pd.read_csv("results/runs.csv")  # use results_adult/runs.csv for Adult
 folds = [column for column in runs.columns if column.startswith("fold_")]
 
-# Compare scoreboard rows 0 and 1; for 5 folds, the test/train ratio is 1 / (5 - 1).
+# Replace 0 and 1 with two rows from the same data and CV setup. For 5 folds, ratio = 1 / (5 - 1).
 result = corrected_paired_test(
     runs.loc[0, folds],
     runs.loc[1, folds],
