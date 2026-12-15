@@ -4,6 +4,8 @@ This project develops a machine learning pipeline for classification problems. I
 
 The pipeline includes data loading, cleaning, preprocessing, feature selection, model construction, cross-validation, hyperparameter tuning, evaluation, fairness analysis and prediction of new observations.
 
+Dataset notes and data dictionaries are available in [data/README.md](data/README.md) for COMPAS and [data/ADULT_README.md](data/ADULT_README.md) for the Adult extension.
+
 ## Project structure
 
 ```text
@@ -13,12 +15,19 @@ The pipeline includes data loading, cleaning, preprocessing, feature selection, 
 ├── config.yaml
 ├── config_adult.yaml
 ├── requirements.txt
+├── W3_Notebooks/
+│   └── W3_Notebooks/
+│       ├── 01_eda_introduction.ipynb
+│       ├── 02_preprocessing.ipynb
+│       └── data/
+│           └── compas_two_year_recidivism.csv
 ├── src/
 │   ├── data.py
 │   ├── preprocessing.py
 │   ├── model.py
 │   ├── evaluate.py
 │   ├── tuning.py
+│   ├── explain.py
 │   └── results.py
 ├── data/
 │   ├── compas_two_year_recidivism.csv
@@ -65,6 +74,31 @@ The `models/` directory is generated locally and is not tracked by Git.
 - XGBoost
 
 The selected model and its parameters are configured in the YAML files.
+
+## Environment setup
+
+Create the virtual environment once, from the project root:
+
+```powershell
+python -m venv venv
+venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+If PowerShell blocks activation, allow it for the current terminal only:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+```
+
+For later sessions, activate the existing environment before running the project:
+
+```powershell
+venv\Scripts\Activate.ps1
+```
+
+The dependencies, including XGBoost, SHAP and LIME, are listed in `requirements.txt`. Re-run `pip install -r requirements.txt` when that file changes. Make sure the terminal is using the project's `venv`; otherwise Python may not find the installed packages.
 
 ## Running the project
 
@@ -132,6 +166,38 @@ The `VoteSelector` class uses three models to select relevant features:
 Each model votes for the features it considers important. Features with at least the configured number of votes are kept.
 
 Feature selection is inside the pipeline, so it is fitted separately on the training rows of each cross-validation fold.
+
+## Preprocessing decisions
+
+The Week 3 EDA identified missing values, invalid domain values, inconsistent categories, duplicate records and redundant columns in COMPAS. The main decisions carried into `config.yaml` are:
+
+| Column(s) | Issue | Treatment |
+|---|---|---|
+| `age`, `juv_fel_count` | Small amounts of missing data, treated as MCAR in the EDA | Median imputation; no missingness indicator. |
+| `priors_count` | About 7% missing, including placeholder tokens; missingness associated with `age_cat` | Median imputation plus `priors_count_was_missing`. |
+| `c_charge_degree` | About 3.2% missing; missingness associated with `age_cat` | Most-frequent categorical imputation plus `c_charge_degree_was_missing`. |
+| `race`, `sex` | Placeholder values and small amounts of missing data | Clean placeholders and impute; these columns are not model features. |
+| `age`, `decile_score`, offence counts | Values outside the configured domain or negative counts | Convert invalid values to missing before imputation. |
+| `sex`, `race`, `c_charge_degree`, `score_text` | Inconsistent spelling, casing or whitespace | Canonicalise category values. |
+| Complete rows / `id` | Exact duplicate rows and repeated identifiers | Remove duplicates from training data before the development/test split. |
+| `prior_offenses`, `age_in_months`, `juvenile_total` | Redundant information | Drop these columns before modelling. |
+
+The COMPAS configuration uses **target encoding** and **robust scaling**. The scaler is fitted inside the preprocessing pipeline, so it only learns from the training portion of each fold. The Week 3 notebooks under `W3_Notebooks/W3_Notebooks/` contain the EDA and preprocessing walkthrough.
+
+## Ensembles
+
+The project includes several ensemble models. Their type is selected through `model.type`, and the corresponding search spaces are defined in the YAML configuration.
+
+| Model | Approach |
+|---|---|
+| `random_forest` | Bagging: fits trees on bootstrap samples and averages their predictions. |
+| `oblique_random_forest` | Randomly projects features before fitting each tree, allowing splits on combinations of input features. |
+| `adaboost` | Boosting: fits weak learners sequentially, giving more attention to observations previous learners handled poorly. |
+| `gradient_boosting` | Adds trees sequentially to improve the current ensemble. |
+| `hist_gradient_boosting` | Gradient boosting using histogram-based feature binning. |
+| `xgboost` | Gradient-boosted trees with regularisation and additional optimisation options. |
+
+The tuning search spaces cover the model parameters defined for each supported model. When feature selection is enabled, `select.min_votes` can be tuned together with the model parameters. Ensemble tuning can require many model fits; use fewer trials or disable tuning while checking a configuration.
 
 ## Beyond COMPAS — Week 9, Option A
 
