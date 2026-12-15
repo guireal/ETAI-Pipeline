@@ -48,6 +48,8 @@ The `models/` directory is generated locally and is not tracked by Git.
 | 8 | XGBoost and feature selection | XGBoost, VoteSelector and joint tuning of model parameters and the feature-selection threshold. |
 | 9 | Beyond COMPAS | Configuration-based execution, generalised cleaning and fairness evaluation, Adult income predictions for new observations. |
 | 10 | Missing values and deployment | Five numerical imputation strategies, scaling before imputation, saving fitted models and standalone prediction of new observations. |
+| 11 | Outliers and anomaly detection | Isolation Forest, Local Outlier Factor and anomaly scores integrated into the pipeline. |
+| 13 | Explaining the model | Permutation importance, SHAP global explanations, SHAP and LIME local explanations. |
 
 ## Available models
 
@@ -405,3 +407,91 @@ The tests verified that:
 Each test used 280 training observations and generated 70 test predictions. All four integration tests passed.
 
 These tests verify pipeline integration and functionality; they are not a comparison of final predictive performance between anomaly detection methods.
+
+## Week 13 - Explaining the Model
+
+### Objective
+
+The objective is to understand why the trained model makes its predictions, both across the dataset and for individual observations.
+
+The pipeline provides two types of explanations:
+
+- Global explanations describe which features influence the model overall.
+- Local explanations describe why the model assigned a particular probability to an individual observation.
+
+### Global explanations
+
+Three methods are used:
+
+- **Permutation importance:** measures how much the validation score decreases when an original input column is shuffled. Each fold uses a pipeline fitted on that fold's training observations. Results are summarised by their mean and standard deviation.
+- **SHAP:** measures each feature's contribution to the predicted probability of the positive class. TreeExplainer is used when supported, with a model-agnostic explainer as a fallback.
+- **Combined rankings:** places permutation importance and mean absolute SHAP values side by side.
+
+SHAP explanations are calculated using a sample of development observations. The locked test set is not used.
+
+### Local explanations
+
+The observations to explain are selected through the `explain.ids` configuration setting. Their identifiers are matched against the configured diagnostics ID column.
+
+For each selected development observation, the pipeline generates:
+
+- A SHAP waterfall plot showing the base value and individual feature contributions.
+- A LIME explanation showing the local feature weights.
+- A combined plot comparing SHAP and LIME.
+
+LIME also reports its local fidelity R2 score. A lower score indicates that its local approximation does not represent the original model particularly well for that observation.
+
+Identifiers that are not present in the development set are skipped.
+
+### Configuration
+
+The explanation settings are configured in `config.yaml`:
+
+```yaml
+explain:
+  enabled: true
+  n_rows: 1000
+  n_background: 100
+  n_repeats: 5
+  lime_num_features: 5
+  random_state: 42
+  ids: [9783, 2656]
+```
+
+Set `enabled` to `false` to disable explanations.
+
+### Generated outputs
+
+Explanations are saved under a run-specific folder:
+
+`results/explain_<run>/`
+
+Global plots:
+
+- `permutation_importance.png`
+- `shap_bar.png`
+- `shap_beeswarm.png`
+- `rankings.png`
+
+For each selected observation:
+
+- `shap_waterfall_<id>.png`
+- `lime_<id>.png`
+- `person_<id>.png`
+
+The explanation summary is also included in the full experiment report.
+
+### Week 13 testing
+
+The implementation was tested in two stages:
+
+- A reduced smoke test fitted the pipeline on a smaller sample and successfully generated all 10 expected explanation plots, including explanations for IDs 2656 and 9783.
+- The complete COMPAS workflow successfully ran nested cross-validation, hyperparameter tuning, final model refitting and global and local explanations.
+
+The complete run used 5,771 development observations. The locked test set remained separate and was not used for explanations.
+
+All 10 expected plots were generated, the fitted pipeline was saved, and the full experiment report was produced.
+
+The local LIME fidelity scores were 0.23 for ID 2656 and 0.73 for ID 9783. The lower score indicates that the LIME explanation for ID 2656 should be interpreted with caution.
+
+These tests verify implementation and execution. They do not represent an evaluation on the locked test set.

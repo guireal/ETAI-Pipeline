@@ -26,6 +26,7 @@ from src.evaluate import (
     fairness_report
 )
 from src.tuning import tune_pipeline, nested_cross_validate, tuning_report
+from src.explain import explain_global, explain_rows
 from src.results import save_run, save_scores
 
 
@@ -413,6 +414,52 @@ def main(config_path="config.yaml"):
 
         print(f"\nScoreboard\n{board}")
         report += f"\nScoreboard:\n{board}\n"
+
+        explain_config = config.get("explain") or {}
+        if explain_config.get("enabled", False):
+            print("\nExplaining the final model ...", flush=True)
+
+            explain_dir = os.path.join(
+                config.get("output", {}).get("results_dir", "results"),
+                f"explain_{run}"
+            )
+
+            explanations = explain_global(
+                pipeline, X_dev, y_dev, cv, config, explain_dir
+            )
+
+            id_column = config.get("diagnostics", {}).get("id_column")
+            requested_ids = explain_config.get("ids") or []
+
+            if id_column and id_column in df_clean.columns and requested_ids:
+                ids = df_clean.loc[X_dev.index, id_column]
+                rows = X_dev.loc[ids.isin(requested_ids).to_numpy()].copy()
+                rows.index = ids.loc[rows.index].to_numpy()
+
+                if not rows.empty:
+                    explanations += explain_rows(
+                        pipeline, X_dev, rows, config, explain_dir
+                    )
+
+                missing_ids = [
+                    value for value in requested_ids
+                    if value not in rows.index
+                ]
+
+                if missing_ids:
+                    explanations += (
+                        "\nLocal explanations skipped for IDs not in the development set: "
+                        + ", ".join(map(str, missing_ids)) + "\n"
+                    )
+
+            elif requested_ids:
+                explanations += (
+                    f"\nLocal explanations skipped: ID column '{id_column}' "
+                    "was not found in the cleaned dataset.\n"
+                )
+
+            print(explanations)
+            report += explanations
 
         path = save_run(
             config.get("output", {}).get(
