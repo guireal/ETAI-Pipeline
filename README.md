@@ -126,34 +126,49 @@ The configuration file determines the dataset, target, features, preprocessing, 
 
 The pipeline uses stratified cross-validation on the development set. The final test set is kept separate and is not used during model selection or tuning.
 
-The reported metrics include:
+The reported metrics include accuracy, balanced accuracy, precision, recall, F1-score, F-beta score, ROC-AUC and average precision. The selection metric is configured through `cv.selection_metric`; Optuna maximises it and the experiment scoreboard ranks runs by it.
 
-- Accuracy
-- Balanced accuracy
-- Precision
-- Recall
-- F1-score
-- F-beta score
-- ROC-AUC
-- Average precision
+Out-of-fold probabilities are used for the classification report and fairness analysis. The dummy classifier is also evaluated on the same folds to provide a baseline floor.
 
-The selection metric is configured through `cv.selection_metric` and is used by Optuna and the experiment scoreboard.
+Each run is added to `results/runs.csv`. The table records the model, settings, mean and standard deviation of the selection metric, the untuned score, the dummy baseline and the score from each fold. The full report is saved under `results/`.
 
-Out-of-fold probabilities are used for the classification report and fairness analysis.
+**Comparing two runs:** use the same dataset, cleaning rules and cross-validation splits. If the dataset, cleaning or CV random state changes, start a new scoreboard rather than comparing the old and new results.
+
+For two runs evaluated on the same five folds, the corrected paired t-test can be used to account for the dependence between cross-validation folds:
+
+```python
+import pandas as pd
+from src.evaluate import corrected_paired_test
+
+runs = pd.read_csv("results/runs.csv")
+folds = [column for column in runs.columns if column.startswith("fold_")]
+
+# Compare scoreboard rows 0 and 1; for 5 folds, the test/train ratio is 1 / (5 - 1).
+result = corrected_paired_test(
+    runs.loc[0, folds],
+    runs.loc[1, folds],
+    test_train_ratio=1 / 4
+)
+print(result)
+```
+
+The function returns the mean score difference (first run minus second), the number of folds won by the first run, the t statistic and the p-value. A positive mean difference favours the first run; the p-value helps judge whether the observed difference is larger than expected from fold-to-fold variation.
 
 ## Hyperparameter tuning
 
-Optuna is used to tune model hyperparameters.
+Optuna is used to tune model hyperparameters. Search spaces are defined in `tuning.search_spaces` for each model type, using Pipeline parameter names such as `model__max_depth`.
 
 When `tuning.enabled` is true:
 
-1. Nested cross-validation evaluates the tuning procedure.
-2. Each outer fold runs an Optuna study using inner cross-validation.
-3. The selected model is evaluated on an outer validation fold.
+1. Each outer fold runs an Optuna study using inner cross-validation, with tuning restricted to the outer training rows.
+2. The selected pipeline is refitted on those outer training rows and evaluated on the held-out outer validation fold.
+3. The outer-fold results provide the honest nested cross-validation estimate of the tuning procedure.
 4. A final tuning study is performed on the complete development set.
-5. The final model is fitted on all development rows.
+5. The final selected pipeline is fitted on all development rows.
 
-The locked test set is not used during this process.
+The best score from the final Optuna study is the maximum over many trials and is therefore optimistic. The nested cross-validation result is the score to use when reporting the tuned model. The locked test set is not used during tuning or model selection.
+
+Tuning can be expensive: each trial fits the pipeline across the inner folds, and the tuning procedure is repeated for each outer fold plus once on all development rows. Reduce `tuning.n_trials` or temporarily disable tuning when checking a configuration.
 
 ## Feature selection
 
