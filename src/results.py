@@ -1,6 +1,7 @@
 """Saving experiment results and reports."""
 
 import os
+
 import pandas as pd
 
 
@@ -29,7 +30,7 @@ def save_scores(path, row):
 
 
 def save_run(results_dir, run, config, report_text):
-    """Save the full report for an experiment."""
+    """Save the settings and full report for an experiment."""
 
     os.makedirs(results_dir, exist_ok=True)
 
@@ -38,33 +39,42 @@ def save_run(results_dir, run, config, report_text):
         f"run_{run}.txt"
     )
 
-    cv = config["cv"]
+    data = config.get("data", {})
+    cv = config.get("cv", {})
     tuning = config.get("tuning", {})
     selection = config.get("feature_selection") or {}
-    imputation = config["preprocessing"].get("imputation", {})
+    preprocessing = config.get("preprocessing", {})
+    imputation = preprocessing.get("imputation", {})
     anomaly = config.get("anomaly") or {}
+    output = config.get("output", {})
 
     if tuning.get("enabled"):
         tuning_line = (
             f"Optuna, {tuning['n_trials']} trials x "
-            f"{tuning['n_splits']} folds, nested CV"
+            f"{tuning['n_splits']} folds, nested CV, "
+            f"random_state={tuning.get('random_state')}"
         )
     else:
         tuning_line = "off"
 
     if selection.get("enabled"):
         selection_line = (
-            f"VoteSelector, min_votes={selection.get('min_votes', 2)}"
+            f"VoteSelector, min_votes={selection.get('min_votes', 2)}, "
+            f"random_state={selection.get('random_state')}"
         )
     else:
         selection_line = "off"
 
     header = (
         f"Run: {run}\n"
+        f"Data: {data.get('path', 'not specified')}\n"
+        f"Target: {data.get('target', 'not specified')}\n"
+        f"Sensitive attribute (excluded from model features): "
+        f"{data.get('sensitive_attr', 'not specified')}\n"
         f"Model: {config['model']['type']} "
         f"params={config['model'].get('params')}\n"
-        f"Preprocessing: encoder={config['preprocessing']['encoder']} "
-        f"scaler={config['preprocessing']['scaler']}\n"
+        f"Preprocessing: encoder={preprocessing.get('encoder')} "
+        f"scaler={preprocessing.get('scaler')}\n"
         f"Numeric imputer: "
         f"{imputation.get('numeric_strategy', 'median')}\n"
         f"Categorical imputer: "
@@ -73,15 +83,20 @@ def save_run(results_dir, run, config, report_text):
         f"n_neighbors={imputation.get('n_neighbors', 5)}, "
         f"max_iter={imputation.get('max_iter', 10)}, "
         f"n_estimators={imputation.get('n_estimators', 50)}\n"
-        f"Anomaly score: {anomaly.get('method', 'none')}\n"
-        f"Anomaly n_neighbors: {anomaly.get('n_neighbors', 20)}\n"
-        f"CV: {cv['n_splits']} stratified folds\n"
-        f"Metrics: {cv['metrics']}\n"
-        f"Selection metric: {cv['selection_metric']}\n"
+        f"Anomaly score: method={anomaly.get('method', 'none')}, "
+        f"n_neighbors={anomaly.get('n_neighbors', 20)}, "
+        f"random_state={anomaly.get('random_state')}\n"
+        f"CV: {cv.get('n_splits', 'not specified')} stratified folds, "
+        f"shuffle={cv.get('shuffle', True)}, "
+        f"random_state={cv.get('random_state')}\n"
+        f"Metrics: {cv.get('metrics', [])}\n"
+        f"Selection metric: {cv.get('selection_metric', 'not specified')}\n"
         f"Feature selection: {selection_line}\n"
         f"Tuning: {tuning_line}\n"
         f"Locked test set: size={config['test_set']['size']} "
+        f"random_state={config['test_set']['random_state']} "
         f"(not evaluated)\n"
+        f"Saved model path: {output.get('model_path', 'models/model.joblib')}\n"
         + "=" * 60 + "\n\n"
     )
 
